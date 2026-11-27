@@ -17,6 +17,10 @@ import { ModeleModule } from './modele/modele.module';
 import { QuestionModule } from './question/question.module';
 import { User } from './models/user.model';
 import { Otp } from './models/otp.model';
+import { RefreshToken } from './models/refresh-token.model';
+import { SyncEvent } from './models/sync-event.model';
+import { SyncMutation } from './models/sync-mutation.model';
+import { SyncRecord } from './models/sync-record.model';
 import { Item } from './models/item.model';
 import { ItemCourse } from './models/item-course.model';
 import { ItemQuestion } from './models/item-question.model';
@@ -35,6 +39,7 @@ import { GameSession } from './models/game-session.model';
 import { GamePlayer } from './models/game-player.model';
 import { PlayerAnswer } from './models/player-answer.model';
 import { GameModule } from './game/game.module';
+import { SyncModule } from './sync/sync.module';
 
 @Module({
   imports: [
@@ -88,6 +93,10 @@ import { GameModule } from './game/game.module';
     SequelizeModule.forFeature([
       User,
       Otp,
+      RefreshToken,
+      SyncEvent,
+      SyncMutation,
+      SyncRecord,
       Item,
       ItemCourse,
       ItemQuestion,
@@ -117,6 +126,7 @@ import { GameModule } from './game/game.module';
     LevelModule,
     ModeleModule,
     QuestionModule,
+    SyncModule,
   ],
   controllers: [],
   providers: [

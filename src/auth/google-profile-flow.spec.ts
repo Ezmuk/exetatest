@@ -12,6 +12,7 @@ import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AuthService } from './auth.service';
+import { AuthTokensService } from './auth-tokens.service';
 import { AuthController } from './auth.controller';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { JwtStrategy } from './jwt.strategy';
@@ -54,6 +55,7 @@ describe('Google login token profile flow', () => {
       controllers: [UsersController, AuthController],
       providers: [
         AuthService,
+        { provide: AuthTokensService, useValue: {} },
         JwtStrategy,
         JwtAuthGuard,
         {

@@ -7,6 +7,8 @@ export enum UserRoleEnum {
 
 interface UserCreationAttributes {
   email: string;
+  name?: string | null;
+  googleSubject?: string | null;
   country?: string | null;
   province?: string | null;
   avatar?: string | null;
@@ -39,6 +41,20 @@ export class User extends Model<User, UserCreationAttributes> {
     unique: true,
   })
   declare email: string;
+
+  @Column({
+    type: DataType.STRING(255),
+    allowNull: true,
+  })
+  declare name: string | null;
+
+  @Column({
+    type: DataType.STRING(255),
+    allowNull: true,
+    unique: true,
+    field: 'google_subject',
+  })
+  declare googleSubject: string | null;
 
   @Column({
     type: DataType.STRING,

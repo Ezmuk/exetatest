@@ -16,6 +16,10 @@ import { RevisionQuestion } from '../src/models/revision-question.model';
 import { GameSession } from '../src/models/game-session.model';
 import { GamePlayer } from '../src/models/game-player.model';
 import { PlayerAnswer } from '../src/models/player-answer.model';
+import { RefreshToken } from '../src/models/refresh-token.model';
+import { SyncEvent } from '../src/models/sync-event.model';
+import { SyncMutation } from '../src/models/sync-mutation.model';
+import { SyncRecord } from '../src/models/sync-record.model';
 
 async function main() {
   const sequelize = new Sequelize({
@@ -28,6 +32,10 @@ async function main() {
     models: [
       User,
       Otp,
+      RefreshToken,
+      SyncEvent,
+      SyncMutation,
+      SyncRecord,
       Item,
       ItemCourse,
       ItemQuestion,

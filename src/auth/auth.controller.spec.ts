@@ -15,6 +15,9 @@ describe('AuthController Google OAuth', () => {
     createGoogleAuthorizationUrl: jest.fn(),
     verifyGoogleOAuthState: jest.fn(),
     authenticateGoogleCode: jest.fn(),
+    authenticateGoogleIdToken: jest.fn(),
+    refreshSession: jest.fn(),
+    logoutRefreshToken: jest.fn(),
     getSessionUserState: jest.fn(),
   };
   const configService = {
@@ -132,6 +135,7 @@ describe('AuthController Google OAuth', () => {
       access_token: 'session-token',
       user: {},
     });
+
     const cookie = jest.fn();
 
     await expect(
@@ -160,6 +164,38 @@ describe('AuthController Google OAuth', () => {
     );
   });
 
+  it('passes the supplied ID token to direct Google sign-in', async () => {
+    authService.authenticateGoogleIdToken.mockResolvedValue({
+      user: { id: 'user-id' },
+      tokens: { accessToken: 'app-token' },
+    });
+
+    await expect(
+      controller.googleSignIn({ idToken: 'google-id-token' }),
+    ).resolves.toEqual({
+      user: { id: 'user-id' },
+      tokens: { accessToken: 'app-token' },
+    });
+    expect(authService.authenticateGoogleIdToken).toHaveBeenCalledWith(
+      'google-id-token',
+    );
+  });
+
+  it('rotates a refresh token through the auth service', async () => {
+    authService.refreshSession.mockResolvedValue({
+      tokens: { accessToken: 'new-access-token' },
+    });
+
+    await expect(
+      controller.refresh({ refreshToken: 'old-refresh-token' }),
+    ).resolves.toEqual({
+      tokens: { accessToken: 'new-access-token' },
+    });
+    expect(authService.refreshSession).toHaveBeenCalledWith(
+      'old-refresh-token',
+    );
+  });
+
   it('restores session details and expiry from the authenticated request', async () => {
     authService.getSessionUserState.mockResolvedValue({
       id: 'user-id',
@@ -178,12 +214,25 @@ describe('AuthController Google OAuth', () => {
     });
   });
 
-  it('clears the web session cookie on logout', () => {
+  it('clears the web session cookie on logout', async () => {
     const clearCookie = jest.fn();
 
-    expect(controller.logout({ clearCookie } as unknown as Response)).toEqual({
-      success: true,
-    });
+    await expect(
+      controller.logout({}, { clearCookie } as unknown as Response),
+    ).resolves.toEqual({ success: true });
     expect(clearCookie).toHaveBeenCalledWith(AUTH_COOKIE_NAME, { path: '/' });
+  });
+
+  it('revokes a mobile refresh token when logging out', async () => {
+    const clearCookie = jest.fn();
+    authService.logoutRefreshToken.mockResolvedValue({ success: true });
+
+    await controller.logout({ refreshToken: 'app-refresh-token' }, {
+      clearCookie,
+    } as unknown as Response);
+
+    expect(authService.logoutRefreshToken).toHaveBeenCalledWith(
+      'app-refresh-token',
+    );
   });
 });

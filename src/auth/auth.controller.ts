@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Controller,
   Get,
+  HttpCode,
   Post,
   Body,
   Query,
@@ -24,8 +25,11 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { AuthService } from './auth.service';
+import { GoogleIdTokenDto } from './dto/google-id-token.dto';
 import { GoogleTokenDto } from './dto/google-token.dto';
+import { LogoutDto } from './dto/logout.dto';
 import { MakeAdminDto } from './dto/make-admin.dto';
+import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { SendOtpDto } from './dto/send-otp.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { UsersService } from '../users/users.service';
@@ -172,6 +176,73 @@ export class AuthController {
     return { access_token: login.access_token, token_type: 'Bearer' as const };
   }
 
+  @Post('google')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @ApiOperation({
+    summary: 'Sign in with a Google ID token',
+    description:
+      'Verifies the ID token signature, issuer, expiration, and audience using Google. Returns a 15-minute app access token and a rotating 30-day refresh token. OTP is not required.',
+  })
+  @ApiBody({ type: GoogleIdTokenDto })
+  @ApiResponse({
+    status: 200,
+    description: 'Google identity verified and app tokens issued',
+    schema: {
+      example: {
+        user: {
+          id: 'app-user-id',
+          email: 'student@example.com',
+          name: 'Student Name',
+        },
+        tokens: {
+          accessToken: '<app-access-token>',
+          accessTokenExpiresIn: 900,
+          refreshToken: '<app-refresh-token>',
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Google identity could not be verified',
+  })
+  @ApiResponse({ status: 429, description: 'Too many sign-in requests' })
+  googleSignIn(@Body() dto: GoogleIdTokenDto) {
+    return this.authService.authenticateGoogleIdToken(dto.idToken);
+  }
+
+  @Post('refresh')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @ApiOperation({
+    summary: 'Rotate an app refresh token',
+    description:
+      'Revokes the submitted refresh token and returns a new refresh token and 15-minute access token.',
+  })
+  @ApiBody({ type: RefreshTokenDto })
+  @ApiResponse({
+    status: 200,
+    description: 'Refresh token rotated',
+    schema: {
+      example: {
+        tokens: {
+          accessToken: '<new-app-access-token>',
+          accessTokenExpiresIn: 900,
+          refreshToken: '<new-app-refresh-token>',
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Refresh token invalid or expired',
+  })
+  @ApiResponse({ status: 429, description: 'Too many refresh requests' })
+  refresh(@Body() dto: RefreshTokenDto) {
+    return this.authService.refreshSession(dto.refreshToken);
+  }
+
   @Get('session')
   @UseGuards(JwtAuthGuard)
   @ApiOperation({ summary: 'Restore the current web or mobile session' })
@@ -196,9 +267,21 @@ export class AuthController {
   }
 
   @Post('logout')
-  @ApiOperation({ summary: 'Log out the current web session' })
-  @ApiResponse({ status: 200, description: 'Authentication cookie cleared' })
-  logout(@Res({ passthrough: true }) res: Response) {
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Revoke an app refresh token and clear the web session cookie',
+    description:
+      'The refreshToken body property is optional for backwards-compatible web cookie logout. Mobile clients should submit their refresh token.',
+  })
+  @ApiBody({ type: LogoutDto, required: false })
+  @ApiResponse({ status: 200, description: 'Session logged out' })
+  async logout(
+    @Body() dto: LogoutDto = new LogoutDto(),
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    if (dto?.refreshToken) {
+      await this.authService.logoutRefreshToken(dto.refreshToken);
+    }
     res.clearCookie(AUTH_COOKIE_NAME, { path: '/' });
     return { success: true };
   }

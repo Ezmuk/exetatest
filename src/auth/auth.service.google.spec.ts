@@ -25,6 +25,7 @@ import { Otp } from '../models/otp.model';
 import { User } from '../models/user.model';
 import { UsersService } from '../users/users.service';
 import { EmailService } from '../email/email.service';
+import { AuthTokensService } from './auth-tokens.service';
 
 type GoogleClientMock = {
   generateAuthUrl: jest.Mock;
@@ -47,6 +48,7 @@ const googleClient = jest.requireMock<{ __mockClient: GoogleClientMock }>(
 describe('AuthService Google OAuth', () => {
   let service: AuthService;
   const userModel = {
+    findOne: jest.fn(),
     findOrCreate: jest.fn(),
   };
   const usersService = {
@@ -55,16 +57,24 @@ describe('AuthService Google OAuth', () => {
   const emailService = {
     sendLoginNotification: jest.fn(),
   };
+  const authTokensService = {
+    issueForUser: jest.fn(),
+    refresh: jest.fn(),
+    revoke: jest.fn(),
+  };
   const user = {
     id: 'user-id',
     email: 'student@example.com',
     avatar: null,
+    name: null,
+    googleSubject: 'google-subject',
     update: jest.fn(),
   };
   const configValues: Record<string, string> = {
     JWT_SECRET: 'test-jwt-secret',
     GOOGLE_CLIENT_ID: 'google-client-id',
     GOOGLE_CLIENT_SECRET: 'google-client-secret',
+    GOOGLE_CLIENT_IDS: 'ios-client-id,android-client-id',
     GOOGLE_REDIRECT_URI: 'http://localhost:9080/api/auth/callback',
     WEB_URL: 'http://localhost:8081',
     APP_SCHEME: 'exetatest://',
@@ -72,6 +82,7 @@ describe('AuthService Google OAuth', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    userModel.findOne.mockResolvedValue(null);
     userModel.findOrCreate.mockResolvedValue([user, true]);
     usersService.getUserAuthState.mockResolvedValue({
       id: user.id,
@@ -100,6 +111,7 @@ describe('AuthService Google OAuth', () => {
         { provide: JwtService, useValue: { sign: () => 'exetatest-jwt' } },
         { provide: UsersService, useValue: usersService },
         { provide: EmailService, useValue: emailService },
+        { provide: AuthTokensService, useValue: authTokensService },
       ],
     }).compile();
 
@@ -200,6 +212,7 @@ describe('AuthService Google OAuth', () => {
     });
     googleClient.verifyIdToken.mockResolvedValue({
       getPayload: () => ({
+        sub: 'google-subject',
         email: 'STUDENT@example.com',
         email_verified: true,
         picture: 'https://cdn.example.com/avatar.png',
@@ -235,6 +248,7 @@ describe('AuthService Google OAuth', () => {
     });
     googleClient.verifyIdToken.mockResolvedValue({
       getPayload: () => ({
+        sub: 'google-subject',
         email: 'student@example.com',
         email_verified: false,
       }),
@@ -247,6 +261,60 @@ describe('AuthService Google OAuth', () => {
         '127.0.0.1',
       ),
     ).rejects.toThrow(UnauthorizedException);
+    expect(userModel.findOrCreate).not.toHaveBeenCalled();
+  });
+
+  it('verifies a mobile ID token against all configured audiences', async () => {
+    googleClient.verifyIdToken.mockResolvedValue({
+      getPayload: () => ({
+        sub: 'google-subject',
+        email: 'student@example.com',
+        email_verified: true,
+        name: 'Student Name',
+        picture: 'https://cdn.example.com/avatar.png',
+      }),
+    });
+    authTokensService.issueForUser.mockResolvedValue({
+      user: {
+        id: user.id,
+        email: user.email,
+        name: 'Student Name',
+      },
+      tokens: {
+        accessToken: 'app-access-token',
+        accessTokenExpiresIn: 900,
+        refreshToken: 'app-refresh-token',
+      },
+    });
+
+    await expect(
+      service.authenticateGoogleIdToken('unlogged-google-id-token'),
+    ).resolves.toMatchObject({
+      user: { id: user.id },
+      tokens: { accessTokenExpiresIn: 900 },
+    });
+
+    expect(googleClient.verifyIdToken).toHaveBeenCalledWith({
+      idToken: 'unlogged-google-id-token',
+      audience: ['ios-client-id', 'android-client-id', 'google-client-id'],
+    });
+    expect(authTokensService.issueForUser).toHaveBeenCalledWith(user);
+  });
+
+  it('rejects invalid ID tokens without logging or creating a session', async () => {
+    googleClient.verifyIdToken.mockRejectedValue(
+      new Error('Invalid Google identity token'),
+    );
+
+    await expect(
+      service.authenticateGoogleIdToken('invalid-google-id-token'),
+    ).rejects.toMatchObject({
+      response: {
+        code: 'INVALID_GOOGLE_TOKEN',
+        message: 'Google sign-in could not be verified.',
+      },
+    });
+    expect(authTokensService.issueForUser).not.toHaveBeenCalled();
     expect(userModel.findOrCreate).not.toHaveBeenCalled();
   });
 });

@@ -5,7 +5,9 @@ import { SequelizeModule } from '@nestjs/sequelize';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { User } from '../models/user.model';
 import { Otp } from '../models/otp.model';
+import { RefreshToken } from '../models/refresh-token.model';
 import { AuthService } from './auth.service';
+import { AuthTokensService } from './auth-tokens.service';
 import { AuthController } from './auth.controller';
 import { JwtStrategy } from './jwt.strategy';
 import { EmailModule } from '../email/email.module';
@@ -15,7 +17,7 @@ import { UsersModule } from '../users/users.module';
 @Module({
   imports: [
     ConfigModule,
-    SequelizeModule.forFeature([User, Otp]),
+    SequelizeModule.forFeature([User, Otp, RefreshToken]),
     PassportModule,
     EmailModule,
     UsersModule,
@@ -29,7 +31,7 @@ import { UsersModule } from '../users/users.module';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, OtpCleanupService],
+  providers: [AuthService, AuthTokensService, JwtStrategy, OtpCleanupService],
   exports: [AuthService, JwtModule],
 })
 export class AuthModule {}
