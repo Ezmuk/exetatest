@@ -106,33 +106,38 @@ set its authorized redirect URI to `GOOGLE_REDIRECT_URI`. The Expo app can use
 Google's native sign-in and send its **Google ID token** directly to the API;
 it must not send a Google access token or embed a Google client secret.
 
-Configure `GOOGLE_CLIENT_ID` (the web client used by the existing OAuth flow),
-`GOOGLE_CLIENT_IDS` (comma-separated accepted web, iOS, and Android client IDs),
+Configure `GOOGLE_CLIENT_ID` (the web client used by the browser OAuth flow),
+`GOOGLE_CLIENT_IDS` (optional audiences accepted by that code-exchange flow),
 `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, and `JWT_SECRET` on the backend.
-If `GOOGLE_CLIENT_IDS` is omitted, `GOOGLE_CLIENT_ID` is used. For local
+If `GOOGLE_CLIENT_IDS` is omitted, `GOOGLE_CLIENT_ID` is used. For the direct
+ID-token endpoint, configure `WEB_CLIENT_ID`, `ANDROID_CLIENT_ID`, and
+`IOS_CLIENT_ID` with the corresponding platform client IDs. For local
 development, use
 `http://localhost:9080/api/auth/callback` as the Google redirect URI and
 `http://localhost:8081` as `WEB_URL`. Register `http://localhost:9080` as an
 authorized JavaScript origin and the backend callback as the authorized redirect
 URI. Do not register the Expo web URL or app scheme with Google.
 
-The mobile ID-token endpoint is `POST /api/auth/google`:
+The Google ID-token endpoint is `POST /api/auth/google`:
 
 ```json
-{ "idToken": "<google-id-token>" }
+{ "idToken": "<google-id-token>", "platform": "ios" }
 ```
 
-The backend verifies the token with Google's `google-auth-library`, including
-signature, issuer, expiration, and audience; it requires a verified email and
-uses Google's stable `sub` to find or link the app account. A successful response
-is:
+`platform` must be `web`, `android`, or `ios`. The backend uses that value to
+verify the token against `WEB_CLIENT_ID`, `ANDROID_CLIENT_ID`, or `IOS_CLIENT_ID`
+respectively. Configure all three IDs on the backend. The backend verifies the
+token with Google's `google-auth-library`, including signature, issuer,
+expiration, and audience; it requires a verified email and uses Google's stable
+`sub` to find or link the app account. A successful response is:
 
 ```json
 {
   "user": {
     "id": "app-user-id",
     "email": "student@example.com",
-    "name": "Student Name"
+    "name": "Student Name",
+    "avatar": "https://example.com/avatar.png"
   },
   "tokens": {
     "accessToken": "<app-access-token>",
@@ -159,12 +164,12 @@ Expo web URL or app scheme, `state`, and the optional PKCE challenge. The backen
 always sends `GOOGLE_REDIRECT_URI` to Google for authorization and token
 exchange. Google returns to that backend callback, which validates its signed
 state and redirects to the approved app URI with the authorization `code` and
-original `state`. The client posts `code`,
-`platform`, and the optional `code_verifier` to `POST /api/auth/token`. Mobile
-clients receive a Bearer JWT; web clients receive an HttpOnly `auth_token`
-cookie and can restore the session with `GET /api/auth/session`. Use `POST /api/auth/logout` to clear the web cookie; a
-mobile logout also includes its refresh token to revoke it. Web requests must
-include credentials. The existing OTP login flow is unchanged.
+original `state`. The client posts `code`, `platform`, and the optional
+`code_verifier` to `POST /api/auth/token`. Both web and mobile clients receive a
+Bearer JWT and must send it in the `Authorization` header. Use
+`GET /api/auth/session` to restore the current session. Submit the refresh token
+to `POST /api/auth/logout` to revoke it; an access token remains valid until it
+expires. The existing OTP login flow is unchanged.
 
 Swagger documents the full Google OAuth flow at `/api`.
 
@@ -197,7 +202,7 @@ Example requests (set tokens in your local shell; never commit them):
 ```sh
 curl -X POST "$API_BASE/api/auth/google" \
   -H 'Content-Type: application/json' \
-  -d "{\"idToken\":\"$GOOGLE_ID_TOKEN\"}"
+  -d "{\"idToken\":\"$GOOGLE_ID_TOKEN\",\"platform\":\"ios\"}"
 
 curl -X POST "$API_BASE/api/sync/push" \
   -H "Authorization: Bearer $APP_ACCESS_TOKEN" \
@@ -237,12 +242,11 @@ npm run build
 | POST | `/auth/otp/verify` | Verify the code and receive a JWT |
 | POST | `/auth/google` | Verify Google ID token and issue app access/refresh tokens |
 | POST | `/auth/refresh` | Rotate app refresh token |
-| POST | `/auth/logout` | Revoke refresh token and/or clear web cookie |
+| POST | `/auth/logout` | Revoke refresh token |
 | GET | `/auth/authorize` | Start Google OAuth sign-in |
 | GET | `/auth/callback` | Forward Google's authorization code to the approved client callback |
 | POST | `/auth/token` | Exchange the Google code for an EXETATEST session |
 | GET | `/auth/session` | Restore the authenticated user session |
-| POST | `/auth/logout` | Clear the web authentication cookie |
 | GET | `/auth/profile` | Get the authenticated user's profile |
 | GET | `/users/profile` | Get current user profile |
 | PATCH | `/users/profile` | Update current user profile |

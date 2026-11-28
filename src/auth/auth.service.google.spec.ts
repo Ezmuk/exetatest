@@ -21,6 +21,7 @@ import { JwtService } from '@nestjs/jwt';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/sequelize';
 import { AuthService } from './auth.service';
+import { GoogleAuthPlatform } from './auth.constants';
 import { Otp } from '../models/otp.model';
 import { User } from '../models/user.model';
 import { UsersService } from '../users/users.service';
@@ -66,7 +67,6 @@ describe('AuthService Google OAuth', () => {
     id: 'user-id',
     email: 'student@example.com',
     avatar: null,
-    name: null,
     googleSubject: 'google-subject',
     update: jest.fn(),
   };
@@ -75,6 +75,9 @@ describe('AuthService Google OAuth', () => {
     GOOGLE_CLIENT_ID: 'google-client-id',
     GOOGLE_CLIENT_SECRET: 'google-client-secret',
     GOOGLE_CLIENT_IDS: 'ios-client-id,android-client-id',
+    WEB_CLIENT_ID: 'web-client-id',
+    ANDROID_CLIENT_ID: 'android-client-id',
+    IOS_CLIENT_ID: 'ios-client-id',
     GOOGLE_REDIRECT_URI: 'http://localhost:9080/api/auth/callback',
     WEB_URL: 'http://localhost:8081',
     APP_SCHEME: 'exetatest://',
@@ -264,42 +267,63 @@ describe('AuthService Google OAuth', () => {
     expect(userModel.findOrCreate).not.toHaveBeenCalled();
   });
 
-  it('verifies a mobile ID token against all configured audiences', async () => {
-    googleClient.verifyIdToken.mockResolvedValue({
-      getPayload: () => ({
-        sub: 'google-subject',
-        email: 'student@example.com',
-        email_verified: true,
-        name: 'Student Name',
-        picture: 'https://cdn.example.com/avatar.png',
-      }),
-    });
-    authTokensService.issueForUser.mockResolvedValue({
-      user: {
-        id: user.id,
-        email: user.email,
-        name: 'Student Name',
-      },
-      tokens: {
-        accessToken: 'app-access-token',
-        accessTokenExpiresIn: 900,
-        refreshToken: 'app-refresh-token',
-      },
-    });
+  it.each([
+    [GoogleAuthPlatform.WEB, 'web-client-id'],
+    [GoogleAuthPlatform.ANDROID, 'android-client-id'],
+    [GoogleAuthPlatform.IOS, 'ios-client-id'],
+  ] as const)(
+    'verifies a %s ID token against its platform-specific audience',
+    async (platform, clientId) => {
+      googleClient.verifyIdToken.mockResolvedValue({
+        getPayload: () => ({
+          sub: 'google-subject',
+          email: 'student@example.com',
+          email_verified: true,
+          name: 'Student Name',
+          picture: 'https://cdn.example.com/avatar.png',
+        }),
+      });
+      authTokensService.issueForUser.mockResolvedValue({
+        user: {
+          id: user.id,
+          email: user.email,
+          name: 'Student Name',
+        },
+        tokens: {
+          accessToken: 'app-access-token',
+          accessTokenExpiresIn: 900,
+          refreshToken: 'app-refresh-token',
+        },
+      });
 
-    await expect(
-      service.authenticateGoogleIdToken('unlogged-google-id-token'),
-    ).resolves.toMatchObject({
-      user: { id: user.id },
-      tokens: { accessTokenExpiresIn: 900 },
-    });
+      await expect(
+        service.authenticateGoogleIdToken('unlogged-google-id-token', platform),
+      ).resolves.toMatchObject({
+        user: { id: user.id },
+        tokens: { accessTokenExpiresIn: 900 },
+      });
 
-    expect(googleClient.verifyIdToken).toHaveBeenCalledWith({
-      idToken: 'unlogged-google-id-token',
-      audience: ['ios-client-id', 'android-client-id', 'google-client-id'],
-    });
-    expect(authTokensService.issueForUser).toHaveBeenCalledWith(user);
-  });
+      expect(googleClient.verifyIdToken).toHaveBeenCalledWith({
+        idToken: 'unlogged-google-id-token',
+        audience: clientId,
+      });
+      expect(userModel.findOrCreate).toHaveBeenCalledWith({
+        where: { email: 'student@example.com' },
+        defaults: {
+          email: 'student@example.com',
+          googleSubject: 'google-subject',
+          avatar: 'https://cdn.example.com/avatar.png',
+          role: 'user',
+          current_streak: 0,
+          longest_streak: 0,
+        },
+      });
+      expect(authTokensService.issueForUser).toHaveBeenCalledWith(
+        user,
+        'Student Name',
+      );
+    },
+  );
 
   it('rejects invalid ID tokens without logging or creating a session', async () => {
     googleClient.verifyIdToken.mockRejectedValue(
@@ -307,7 +331,10 @@ describe('AuthService Google OAuth', () => {
     );
 
     await expect(
-      service.authenticateGoogleIdToken('invalid-google-id-token'),
+      service.authenticateGoogleIdToken(
+        'invalid-google-id-token',
+        GoogleAuthPlatform.IOS,
+      ),
     ).rejects.toMatchObject({
       response: {
         code: 'INVALID_GOOGLE_TOKEN',

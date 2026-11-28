@@ -11,7 +11,6 @@ import {
   UseGuards,
   HttpStatus,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import {
   ApiBody,
   ApiConsumes,
@@ -34,7 +33,6 @@ import { SendOtpDto } from './dto/send-otp.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { UsersService } from '../users/users.service';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
-import { AUTH_COOKIE_NAME, AUTH_TOKEN_TTL_MS } from './auth.constants';
 
 interface AuthenticatedRequest extends Request {
   user: { id: string; exp?: number };
@@ -43,10 +41,7 @@ interface AuthenticatedRequest extends Request {
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
-  constructor(
-    private readonly authService: AuthService,
-    private readonly configService: ConfigService,
-  ) {}
+  constructor(private readonly authService: AuthService) {}
 
   @Get('authorize')
   @Throttle({ default: { limit: 10, ttl: 60000 } })
@@ -129,7 +124,7 @@ export class AuthController {
   @ApiOperation({
     summary: 'Exchange Google authorization code for an EXETATEST session',
     description:
-      'Exchanges the Google code using the configured backend callback URI, verifies the Google ID token, and issues the existing EXETATEST JWT. Web clients receive an HttpOnly cookie; mobile clients receive a Bearer token.',
+      'Exchanges the Google code using the configured backend callback URI, verifies the Google ID token, and returns a Bearer token for both web and mobile clients.',
   })
   @ApiConsumes('application/json', 'application/x-www-form-urlencoded')
   @ApiBody({ type: GoogleTokenDto })
@@ -140,7 +135,7 @@ export class AuthController {
       type: 'object',
       properties: {
         access_token: { type: 'string', example: 'eyJhbGciOiJIUzI1NiJ9...' },
-        token_type: { type: 'string', enum: ['Bearer', 'cookie'] },
+        token_type: { type: 'string', enum: ['Bearer'] },
       },
     },
   })
@@ -148,30 +143,13 @@ export class AuthController {
     status: 401,
     description: 'Invalid authorization code or unverified Google email',
   })
-  async googleToken(
-    @Body() dto: GoogleTokenDto,
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-  ) {
+  async googleToken(@Body() dto: GoogleTokenDto, @Req() req: Request) {
     const ipAddress = req.ip || req.socket.remoteAddress || '0.0.0.0';
     const login = await this.authService.authenticateGoogleCode(
       dto.code,
       dto.code_verifier,
       ipAddress,
     );
-
-    if (dto.platform === 'web') {
-      const isProduction =
-        this.configService.get<string>('NODE_ENV') === 'production';
-      res.cookie(AUTH_COOKIE_NAME, login.access_token, {
-        httpOnly: true,
-        secure: isProduction,
-        sameSite: isProduction ? 'none' : 'lax',
-        maxAge: AUTH_TOKEN_TTL_MS,
-        path: '/',
-      });
-      return { access_token: 'web-cookie', token_type: 'cookie' as const };
-    }
 
     return { access_token: login.access_token, token_type: 'Bearer' as const };
   }
@@ -182,7 +160,7 @@ export class AuthController {
   @ApiOperation({
     summary: 'Sign in with a Google ID token',
     description:
-      'Verifies the ID token signature, issuer, expiration, and audience using Google. Returns a 15-minute app access token and a rotating 30-day refresh token. OTP is not required.',
+      'Verifies the ID token signature, issuer, expiration, and platform-specific audience using Google. Returns a 15-minute app access token and a rotating 30-day refresh token. OTP is not required.',
   })
   @ApiBody({ type: GoogleIdTokenDto })
   @ApiResponse({
@@ -194,6 +172,7 @@ export class AuthController {
           id: 'app-user-id',
           email: 'student@example.com',
           name: 'Student Name',
+          avatar: 'https://example.com/avatar.png',
         },
         tokens: {
           accessToken: '<app-access-token>',
@@ -207,9 +186,20 @@ export class AuthController {
     status: 401,
     description: 'Google identity could not be verified',
   })
+  @ApiResponse({
+    status: 400,
+    description: 'ID token or platform is invalid',
+  })
+  @ApiResponse({
+    status: 500,
+    description: 'Google client ID for the selected platform is not configured',
+  })
   @ApiResponse({ status: 429, description: 'Too many sign-in requests' })
   googleSignIn(@Body() dto: GoogleIdTokenDto) {
-    return this.authService.authenticateGoogleIdToken(dto.idToken);
+    return this.authService.authenticateGoogleIdToken(
+      dto.idToken,
+      dto.platform,
+    );
   }
 
   @Post('refresh')
@@ -245,9 +235,8 @@ export class AuthController {
 
   @Get('session')
   @UseGuards(JwtAuthGuard)
-  @ApiOperation({ summary: 'Restore the current web or mobile session' })
+  @ApiOperation({ summary: 'Restore the current Bearer-token session' })
   @ApiSecurity({ 'JWT-auth': [] })
-  @ApiSecurity({ 'cookie-auth': [] })
   @ApiResponse({
     status: 200,
     description: 'Authenticated user state and token expiry',
@@ -260,29 +249,23 @@ export class AuthController {
     const user = await this.authService.getSessionUserState(req.user.id);
     return {
       ...user,
-      ...(req.user.exp
-        ? { exp: req.user.exp, cookieExpiration: req.user.exp }
-        : {}),
+      ...(req.user.exp ? { exp: req.user.exp } : {}),
     };
   }
 
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Revoke an app refresh token and clear the web session cookie',
+    summary: 'Revoke an app refresh token',
     description:
-      'The refreshToken body property is optional for backwards-compatible web cookie logout. Mobile clients should submit their refresh token.',
+      'Submit the refresh token to revoke it. Existing access tokens remain valid until they expire.',
   })
   @ApiBody({ type: LogoutDto, required: false })
   @ApiResponse({ status: 200, description: 'Session logged out' })
-  async logout(
-    @Body() dto: LogoutDto = new LogoutDto(),
-    @Res({ passthrough: true }) res: Response,
-  ) {
+  async logout(@Body() dto: LogoutDto = new LogoutDto()) {
     if (dto?.refreshToken) {
       await this.authService.logoutRefreshToken(dto.refreshToken);
     }
-    res.clearCookie(AUTH_COOKIE_NAME, { path: '/' });
     return { success: true };
   }
 

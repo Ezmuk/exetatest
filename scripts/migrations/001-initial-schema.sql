@@ -17,7 +17,6 @@ CREATE TYPE "enum_game_sessions_status" AS ENUM ('waiting', 'active', 'ended');
 CREATE TABLE "users" (
   "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   "email" VARCHAR(255) NOT NULL UNIQUE,
-  "name" VARCHAR(255),
   "google_subject" VARCHAR(255),
   "country" VARCHAR(255),
   "province" VARCHAR(255),

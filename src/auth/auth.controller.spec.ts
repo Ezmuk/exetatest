@@ -2,12 +2,10 @@ jest.mock('../email/email.service', () => ({
   EmailService: class EmailService {},
 }));
 
-import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import type { Request, Response } from 'express';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
-import { AUTH_COOKIE_NAME, AUTH_TOKEN_TTL_MS } from './auth.constants';
 
 describe('AuthController Google OAuth', () => {
   let controller: AuthController;
@@ -20,19 +18,10 @@ describe('AuthController Google OAuth', () => {
     logoutRefreshToken: jest.fn(),
     getSessionUserState: jest.fn(),
   };
-  const configService = {
-    get: jest.fn((key: string) =>
-      key === 'NODE_ENV' ? 'production' : undefined,
-    ),
-  };
-
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [AuthController],
-      providers: [
-        { provide: AuthService, useValue: authService },
-        { provide: ConfigService, useValue: configService },
-      ],
+      providers: [{ provide: AuthService, useValue: authService }],
     }).compile();
 
     controller = module.get(AuthController);
@@ -96,73 +85,31 @@ describe('AuthController Google OAuth', () => {
     );
   });
 
-  it('stores a web login token in an HttpOnly cookie', async () => {
-    authService.authenticateGoogleCode.mockResolvedValue({
-      access_token: 'session-token',
-      user: {},
-    });
-    const cookie = jest.fn();
-    const request = {
-      ip: '127.0.0.1',
-      socket: { remoteAddress: '127.0.0.1' },
-    } as Request;
+  it.each(['web', 'mobile'] as const)(
+    'returns a Bearer token to %s clients',
+    async (platform) => {
+      authService.authenticateGoogleCode.mockResolvedValue({
+        access_token: 'session-token',
+        user: {},
+      });
+      const request = {
+        ip: '127.0.0.1',
+        socket: { remoteAddress: '127.0.0.1' },
+      } as Request;
 
-    await expect(
-      controller.googleToken(
-        { code: 'google-code', platform: 'web' },
-        request,
-        { cookie } as unknown as Response,
-      ),
-    ).resolves.toEqual({
-      access_token: 'web-cookie',
-      token_type: 'cookie',
-    });
-
-    expect(cookie).toHaveBeenCalledWith(
-      AUTH_COOKIE_NAME,
-      'session-token',
-      expect.objectContaining({
-        httpOnly: true,
-        secure: true,
-        sameSite: 'none',
-        maxAge: AUTH_TOKEN_TTL_MS,
-      }),
-    );
-  });
-
-  it('returns a Bearer token to mobile clients without setting a cookie', async () => {
-    authService.authenticateGoogleCode.mockResolvedValue({
-      access_token: 'session-token',
-      user: {},
-    });
-
-    const cookie = jest.fn();
-
-    await expect(
-      controller.googleToken(
-        {
-          code: 'google-code',
-          platform: 'mobile',
-          redirect_uri: 'https://attacker.example/callback',
-        },
-        {
-          ip: '127.0.0.1',
-          socket: { remoteAddress: '127.0.0.1' },
-        } as Request,
-        { cookie } as unknown as Response,
-      ),
-    ).resolves.toEqual({
-      access_token: 'session-token',
-      token_type: 'Bearer',
-    });
-
-    expect(cookie).not.toHaveBeenCalled();
-    expect(authService.authenticateGoogleCode).toHaveBeenCalledWith(
-      'google-code',
-      undefined,
-      '127.0.0.1',
-    );
-  });
+      await expect(
+        controller.googleToken({ code: 'google-code', platform }, request),
+      ).resolves.toEqual({
+        access_token: 'session-token',
+        token_type: 'Bearer',
+      });
+      expect(authService.authenticateGoogleCode).toHaveBeenCalledWith(
+        'google-code',
+        undefined,
+        '127.0.0.1',
+      );
+    },
+  );
 
   it('passes the supplied ID token to direct Google sign-in', async () => {
     authService.authenticateGoogleIdToken.mockResolvedValue({
@@ -171,13 +118,17 @@ describe('AuthController Google OAuth', () => {
     });
 
     await expect(
-      controller.googleSignIn({ idToken: 'google-id-token' }),
+      controller.googleSignIn({
+        idToken: 'google-id-token',
+        platform: 'ios',
+      }),
     ).resolves.toEqual({
       user: { id: 'user-id' },
       tokens: { accessToken: 'app-token' },
     });
     expect(authService.authenticateGoogleIdToken).toHaveBeenCalledWith(
       'google-id-token',
+      'ios',
     );
   });
 
@@ -210,26 +161,13 @@ describe('AuthController Google OAuth', () => {
       id: 'user-id',
       email: 'student@example.com',
       exp: 1_800_000_000,
-      cookieExpiration: 1_800_000_000,
     });
   });
 
-  it('clears the web session cookie on logout', async () => {
-    const clearCookie = jest.fn();
-
-    await expect(
-      controller.logout({}, { clearCookie } as unknown as Response),
-    ).resolves.toEqual({ success: true });
-    expect(clearCookie).toHaveBeenCalledWith(AUTH_COOKIE_NAME, { path: '/' });
-  });
-
-  it('revokes a mobile refresh token when logging out', async () => {
-    const clearCookie = jest.fn();
+  it('revokes the submitted refresh token when logging out', async () => {
     authService.logoutRefreshToken.mockResolvedValue({ success: true });
 
-    await controller.logout({ refreshToken: 'app-refresh-token' }, {
-      clearCookie,
-    } as unknown as Response);
+    await controller.logout({ refreshToken: 'app-refresh-token' });
 
     expect(authService.logoutRefreshToken).toHaveBeenCalledWith(
       'app-refresh-token',

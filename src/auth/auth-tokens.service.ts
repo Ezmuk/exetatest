@@ -57,7 +57,7 @@ export class AuthTokensService {
     };
   }
 
-  async issueForUser(user: User) {
+  async issueForUser(user: User, displayName?: string) {
     const tokens = await this.sequelize.transaction((transaction) =>
       this.createTokenPair(user.id, transaction),
     );
@@ -65,7 +65,8 @@ export class AuthTokensService {
       user: {
         id: user.id,
         email: user.email,
-        name: user.name ?? user.email.split('@')[0],
+        name: displayName ?? user.email.split('@')[0],
+        avatar: user.avatar ?? null,
       },
       ...this.formatTokens(tokens),
     };

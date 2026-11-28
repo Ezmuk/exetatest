@@ -8,7 +8,6 @@ import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/sequelize';
-import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AuthService } from './auth.service';
@@ -91,7 +90,6 @@ describe('Google login token profile flow', () => {
 
     app = module.createNestApplication();
     app.setGlobalPrefix('api');
-    app.use(cookieParser());
     authService = module.get(AuthService);
     await app.init();
   });
@@ -116,7 +114,7 @@ describe('Google login token profile flow', () => {
     expect(response.body).toEqual(expect.objectContaining({ avatar }));
   });
 
-  it('restores a web session from the HttpOnly authentication cookie', async () => {
+  it('restores a session from the Bearer token', async () => {
     const login = await authService.login(
       { id: userId, email: 'student@example.com' } as User,
       '127.0.0.1',
@@ -125,11 +123,23 @@ describe('Google login token profile flow', () => {
 
     const response = await request(app.getHttpServer() as App)
       .get('/api/auth/session')
-      .set('Cookie', `auth_token=${login.access_token}`)
+      .set('Authorization', `Bearer ${login.access_token}`)
       .expect(200);
 
     expect(response.body).toEqual(expect.objectContaining(userState));
     expect(response.body).toHaveProperty('exp');
-    expect(response.body).toHaveProperty('cookieExpiration');
+  });
+
+  it('does not restore a session from an authentication cookie', async () => {
+    const login = await authService.login(
+      { id: userId, email: 'student@example.com' } as User,
+      '127.0.0.1',
+      { notifyLoginEmail: false },
+    );
+
+    await request(app.getHttpServer() as App)
+      .get('/api/auth/session')
+      .set('Cookie', `auth_token=${login.access_token}`)
+      .expect(401);
   });
 });

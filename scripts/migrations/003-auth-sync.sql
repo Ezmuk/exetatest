@@ -1,5 +1,4 @@
 ALTER TABLE "users"
-  ADD COLUMN IF NOT EXISTS "name" VARCHAR(255),
   ADD COLUMN IF NOT EXISTS "google_subject" VARCHAR(255);
 
 CREATE UNIQUE INDEX IF NOT EXISTS "users_google_subject_unique"

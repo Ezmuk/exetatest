@@ -29,6 +29,7 @@ import {
   verifyGoogleOAuthState,
 } from './utils/google-oauth-state.util';
 import { AuthTokensService } from './auth-tokens.service';
+import { GoogleAuthPlatform } from './auth.constants';
 
 @Injectable()
 export class AuthService {
@@ -67,7 +68,6 @@ export class AuthService {
   async findOrCreateGoogleUser(
     googleSubject: string,
     email: string,
-    name?: string,
     avatar?: string,
   ): Promise<User> {
     const normalizedEmail = email.trim().toLowerCase();
@@ -78,9 +78,6 @@ export class AuthService {
       const updates: Partial<User> = {};
       if (userBySubject.email !== normalizedEmail) {
         updates.email = normalizedEmail;
-      }
-      if (name && userBySubject.name !== name) {
-        updates.name = name;
       }
       if (avatar && userBySubject.avatar !== avatar) {
         updates.avatar = avatar;
@@ -106,7 +103,6 @@ export class AuthService {
         defaults: {
           email: normalizedEmail,
           googleSubject,
-          ...(name ? { name } : {}),
           ...(avatar ? { avatar } : {}),
           role: UserRoleEnum.USER,
           current_streak: 0,
@@ -123,9 +119,6 @@ export class AuthService {
       const updates: Partial<User> = {};
       if (!created && !user.googleSubject) {
         updates.googleSubject = googleSubject;
-      }
-      if (name && user.name !== name) {
-        updates.name = name;
       }
       if (avatar && user.avatar !== avatar) {
         updates.avatar = avatar;
@@ -162,6 +155,16 @@ export class AuthService {
     const primaryClientId =
       this.configService.getOrThrow<string>('GOOGLE_CLIENT_ID');
     return [...new Set([...(clientIds ?? []), primaryClientId])];
+  }
+
+  private getGoogleClientId(platform: GoogleAuthPlatform): string {
+    const configKeyByPlatform: Record<GoogleAuthPlatform, string> = {
+      [GoogleAuthPlatform.WEB]: 'WEB_CLIENT_ID',
+      [GoogleAuthPlatform.ANDROID]: 'ANDROID_CLIENT_ID',
+      [GoogleAuthPlatform.IOS]: 'IOS_CLIENT_ID',
+    };
+
+    return this.configService.getOrThrow<string>(configKeyByPlatform[platform]);
   }
 
   private getGoogleVerificationClient(): OAuth2Client {
@@ -362,18 +365,21 @@ export class AuthService {
     const user = await this.findOrCreateGoogleUser(
       payload.sub,
       payload.email,
-      payload.name,
       payload.picture,
     );
     return this.login(user, ipAddress);
   }
 
-  async authenticateGoogleIdToken(idToken: string) {
+  async authenticateGoogleIdToken(
+    idToken: string,
+    platform: GoogleAuthPlatform,
+  ) {
+    const audience = this.getGoogleClientId(platform);
     let payload: TokenPayload | undefined;
     try {
       const ticket = await this.getGoogleVerificationClient().verifyIdToken({
         idToken,
-        audience: this.getGoogleClientIds(),
+        audience,
       });
       payload = ticket.getPayload();
     } catch {
@@ -393,10 +399,9 @@ export class AuthService {
     const user = await this.findOrCreateGoogleUser(
       payload.sub,
       payload.email,
-      payload.name,
       payload.picture,
     );
-    return this.authTokensService.issueForUser(user);
+    return this.authTokensService.issueForUser(user, payload.name);
   }
 
   async getSessionUserState(userId: string) {

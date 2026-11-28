@@ -49,7 +49,7 @@ describe('AuthTokensService', () => {
   const user = {
     id: 'user-id',
     email: 'student@example.com',
-    name: 'Student Name',
+    avatar: 'https://cdn.example.com/avatar.png',
   } as User;
 
   beforeEach(async () => {
@@ -75,7 +75,7 @@ describe('AuthTokensService', () => {
   });
 
   it('issues a short-lived access token and stores only a hashed refresh token', async () => {
-    const result = await service.issueForUser(user);
+    const result = await service.issueForUser(user, 'Student Name');
     const storedToken = createdToken;
     if (!storedToken) {
       throw new Error('Refresh token was not stored');
@@ -85,7 +85,8 @@ describe('AuthTokensService', () => {
       user: {
         id: user.id,
         email: user.email,
-        name: user.name,
+        name: 'Student Name',
+        avatar: user.avatar,
       },
       tokens: {
         accessToken: 'app-access-token',
