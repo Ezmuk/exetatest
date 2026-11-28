@@ -17,6 +17,10 @@ import { ModeleModule } from './modele/modele.module';
 import { QuestionModule } from './question/question.module';
 import { User } from './models/user.model';
 import { Otp } from './models/otp.model';
+import { RefreshToken } from './models/refresh-token.model';
+import { SyncEvent } from './models/sync-event.model';
+import { SyncMutation } from './models/sync-mutation.model';
+import { SyncRecord } from './models/sync-record.model';
 import { Item } from './models/item.model';
 import { ItemCourse } from './models/item-course.model';
 import { ItemQuestion } from './models/item-question.model';
@@ -28,6 +32,14 @@ import { Question } from './models/question.model';
 import { EmailSuppression } from './models/email-suppression.model';
 import { WebhookEvent } from './models/webhook-event.model';
 import { ActivityStreakInterceptor } from './common/interceptors/activity-streak.interceptor';
+import { QuestionResponse } from './models/question-response.model';
+import { Revision } from './models/revision.model';
+import { RevisionQuestion } from './models/revision-question.model';
+import { GameSession } from './models/game-session.model';
+import { GamePlayer } from './models/game-player.model';
+import { PlayerAnswer } from './models/player-answer.model';
+import { GameModule } from './game/game.module';
+import { SyncModule } from './sync/sync.module';
 
 @Module({
   imports: [
@@ -81,6 +93,10 @@ import { ActivityStreakInterceptor } from './common/interceptors/activity-streak
     SequelizeModule.forFeature([
       User,
       Otp,
+      RefreshToken,
+      SyncEvent,
+      SyncMutation,
+      SyncRecord,
       Item,
       ItemCourse,
       ItemQuestion,
@@ -91,6 +107,12 @@ import { ActivityStreakInterceptor } from './common/interceptors/activity-streak
       Question,
       EmailSuppression,
       WebhookEvent,
+      QuestionResponse,
+      Revision,
+      RevisionQuestion,
+      GameSession,
+      GamePlayer,
+      PlayerAnswer,
     ]),
     EmailModule,
     AuthModule,
@@ -99,10 +121,12 @@ import { ActivityStreakInterceptor } from './common/interceptors/activity-streak
     ItemModule,
     ItemCourseModule,
     ItemQuestionModule,
+    GameModule,
     CourseModule,
     LevelModule,
     ModeleModule,
     QuestionModule,
+    SyncModule,
   ],
   controllers: [],
   providers: [

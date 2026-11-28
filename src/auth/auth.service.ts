@@ -2,6 +2,7 @@ import {
   HttpException,
   HttpStatus,
   BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
@@ -15,8 +16,20 @@ import { Otp } from '../models/otp.model';
 import { JwtPayload } from './jwt.strategy';
 import { EmailService } from '../email/email.service';
 import { createHmac, randomInt } from 'crypto';
-import { Op } from 'sequelize';
+import { Op, UniqueConstraintError } from 'sequelize';
 import { UsersService } from '../users/users.service';
+import {
+  CodeChallengeMethod,
+  OAuth2Client,
+  TokenPayload,
+} from 'google-auth-library';
+import {
+  GoogleOAuthState,
+  signGoogleOAuthState,
+  verifyGoogleOAuthState,
+} from './utils/google-oauth-state.util';
+import { AuthTokensService } from './auth-tokens.service';
+import { GoogleAuthPlatform } from './auth.constants';
 
 @Injectable()
 export class AuthService {
@@ -28,9 +41,12 @@ export class AuthService {
   private static readonly OTP_IP_RATE_LIMIT_MAX_REQUESTS = 10;
   private static readonly OTP_MAX_VERIFY_ATTEMPTS = 5;
   private static readonly INVALID_OTP_MESSAGE = 'Code OTP invalide ou expiré';
+  private googleClient?: OAuth2Client;
+  private googleVerificationClient?: OAuth2Client;
+  private readonly googleRedirectUri: string;
 
   constructor(
-    private configService: ConfigService,
+    private readonly configService: ConfigService,
     @InjectModel(User)
     private userModel: typeof User,
     @InjectModel(Otp)
@@ -38,10 +54,366 @@ export class AuthService {
     private jwtService: JwtService,
     private emailService: EmailService,
     private usersService: UsersService,
-  ) {}
+    private readonly authTokensService: AuthTokensService,
+  ) {
+    this.googleRedirectUri = this.configService.getOrThrow<string>(
+      'GOOGLE_REDIRECT_URI',
+    );
+  }
 
   async validateUser(email: string): Promise<User | null> {
     return this.userModel.findOne({ where: { email } });
+  }
+
+  async findOrCreateGoogleUser(
+    googleSubject: string,
+    email: string,
+    avatar?: string,
+  ): Promise<User> {
+    const normalizedEmail = email.trim().toLowerCase();
+    const userBySubject = await this.userModel.findOne({
+      where: { googleSubject },
+    });
+    if (userBySubject) {
+      const updates: Partial<User> = {};
+      if (userBySubject.email !== normalizedEmail) {
+        updates.email = normalizedEmail;
+      }
+      if (avatar && userBySubject.avatar !== avatar) {
+        updates.avatar = avatar;
+      }
+      if (Object.keys(updates).length) {
+        try {
+          await userBySubject.update(updates);
+        } catch (error) {
+          if (error instanceof UniqueConstraintError) {
+            throw new ConflictException(
+              'Google account email is already linked to another user',
+            );
+          }
+          throw error;
+        }
+      }
+      return userBySubject;
+    }
+
+    try {
+      const [user, created] = await this.userModel.findOrCreate({
+        where: { email: normalizedEmail },
+        defaults: {
+          email: normalizedEmail,
+          googleSubject,
+          ...(avatar ? { avatar } : {}),
+          role: UserRoleEnum.USER,
+          current_streak: 0,
+          longest_streak: 0,
+        },
+      });
+
+      if (user.googleSubject && user.googleSubject !== googleSubject) {
+        throw new UnauthorizedException(
+          'Google account could not be linked to this user',
+        );
+      }
+
+      const updates: Partial<User> = {};
+      if (!created && !user.googleSubject) {
+        updates.googleSubject = googleSubject;
+      }
+      if (avatar && user.avatar !== avatar) {
+        updates.avatar = avatar;
+      }
+      if (Object.keys(updates).length) {
+        await user.update(updates);
+      }
+      return user;
+    } catch (error) {
+      if (error instanceof UnauthorizedException) {
+        throw error;
+      }
+      if (error instanceof UniqueConstraintError) {
+        const concurrentUser = await this.userModel.findOne({
+          where: { googleSubject },
+        });
+        if (concurrentUser) {
+          return concurrentUser;
+        }
+        throw new ConflictException(
+          'Google account email is already linked to another user',
+        );
+      }
+      throw error;
+    }
+  }
+
+  private getGoogleClientIds(): string[] {
+    const configuredIds = this.configService.get<string>('GOOGLE_CLIENT_IDS');
+    const clientIds = configuredIds
+      ?.split(',')
+      .map((clientId) => clientId.trim())
+      .filter(Boolean);
+    const primaryClientId =
+      this.configService.getOrThrow<string>('GOOGLE_CLIENT_ID');
+    return [...new Set([...(clientIds ?? []), primaryClientId])];
+  }
+
+  private getGoogleClientId(platform: GoogleAuthPlatform): string {
+    const configKeyByPlatform: Record<GoogleAuthPlatform, string> = {
+      [GoogleAuthPlatform.WEB]: 'WEB_CLIENT_ID',
+      [GoogleAuthPlatform.ANDROID]: 'ANDROID_CLIENT_ID',
+      [GoogleAuthPlatform.IOS]: 'IOS_CLIENT_ID',
+    };
+
+    return this.configService.getOrThrow<string>(configKeyByPlatform[platform]);
+  }
+
+  private getGoogleVerificationClient(): OAuth2Client {
+    if (!this.googleVerificationClient) {
+      this.googleVerificationClient = new OAuth2Client();
+    }
+    return this.googleVerificationClient;
+  }
+
+  private getGoogleClient(): OAuth2Client {
+    if (!this.googleClient) {
+      this.googleClient = new OAuth2Client(
+        this.configService.getOrThrow<string>('GOOGLE_CLIENT_ID'),
+        this.configService.getOrThrow<string>('GOOGLE_CLIENT_SECRET'),
+        this.googleRedirectUri,
+      );
+    }
+
+    return this.googleClient;
+  }
+
+  private getGoogleRedirectTarget(
+    requestedUri: string,
+  ): Pick<GoogleOAuthState, 'platform' | 'appRedirect'> {
+    const appScheme = this.configService.get<string>('APP_SCHEME');
+    if (
+      appScheme &&
+      requestedUri.startsWith(appScheme) &&
+      !requestedUri.includes('#')
+    ) {
+      return { platform: 'mobile', appRedirect: requestedUri };
+    }
+
+    const webUrl = this.configService.getOrThrow<string>('WEB_URL');
+    if (requestedUri.startsWith(webUrl)) {
+      try {
+        const target = new URL(requestedUri);
+        const frontend = new URL(webUrl);
+        if (
+          target.origin === frontend.origin &&
+          !target.username &&
+          !target.password &&
+          !target.hash
+        ) {
+          return { platform: 'web', appRedirect: requestedUri };
+        }
+      } catch {
+        throw new BadRequestException('Invalid redirect_uri');
+      }
+    }
+
+    throw new BadRequestException('Invalid redirect_uri');
+  }
+
+  createGoogleAuthorizationUrl(query: Record<string, unknown>): string {
+    const appRedirect = query.redirect_uri;
+    const clientState = query.state;
+    if (
+      typeof appRedirect !== 'string' ||
+      typeof clientState !== 'string' ||
+      !appRedirect ||
+      !clientState ||
+      clientState.length > 512
+    ) {
+      throw new BadRequestException('redirect_uri and state are required');
+    }
+
+    const target = this.getGoogleRedirectTarget(appRedirect);
+    const clientId = this.configService.getOrThrow<string>('GOOGLE_CLIENT_ID');
+    if (
+      query.client_id !== undefined &&
+      (typeof query.client_id !== 'string' || query.client_id !== clientId)
+    ) {
+      throw new BadRequestException('Invalid OAuth client_id');
+    }
+
+    if (
+      query.response_type !== undefined &&
+      (typeof query.response_type !== 'string' ||
+        query.response_type !== 'code')
+    ) {
+      throw new BadRequestException('Unsupported OAuth response_type');
+    }
+
+    const allowedScopes = new Set(['openid', 'email', 'profile']);
+    if (query.scope !== undefined && typeof query.scope !== 'string') {
+      throw new BadRequestException('Invalid Google OAuth scope');
+    }
+    const scopes = query.scope?.trim().split(/\s+/).filter(Boolean);
+    if (scopes?.some((scope) => !allowedScopes.has(scope))) {
+      throw new BadRequestException('Unsupported Google OAuth scope');
+    }
+
+    if (
+      query.code_challenge !== undefined &&
+      (typeof query.code_challenge !== 'string' ||
+        !/^[A-Za-z0-9._~-]{43,128}$/.test(query.code_challenge))
+    ) {
+      throw new BadRequestException('Invalid PKCE code_challenge');
+    }
+    if (
+      query.code_challenge_method !== undefined &&
+      (typeof query.code_challenge_method !== 'string' ||
+        !['S256', 'plain'].includes(query.code_challenge_method))
+    ) {
+      throw new BadRequestException('Invalid PKCE code_challenge_method');
+    }
+    if (!query.code_challenge && query.code_challenge_method) {
+      throw new BadRequestException(
+        'code_challenge_method requires code_challenge',
+      );
+    }
+
+    const state = signGoogleOAuthState(
+      {
+        ...target,
+        state: clientState,
+        issuedAt: Date.now(),
+      },
+      this.configService.getOrThrow<string>('JWT_SECRET'),
+    );
+    const options: Parameters<OAuth2Client['generateAuthUrl']>[0] = {
+      redirect_uri: this.googleRedirectUri,
+      scope: scopes?.length ? scopes : ['openid', 'email', 'profile'],
+      state,
+      prompt: 'select_account',
+    };
+
+    if (typeof query.code_challenge === 'string') {
+      options.code_challenge = query.code_challenge;
+      options.code_challenge_method =
+        query.code_challenge_method === 'plain'
+          ? CodeChallengeMethod.Plain
+          : CodeChallengeMethod.S256;
+    }
+
+    return this.getGoogleClient().generateAuthUrl(options);
+  }
+
+  verifyGoogleOAuthState(state: string): GoogleOAuthState {
+    return verifyGoogleOAuthState(
+      state,
+      this.configService.getOrThrow<string>('JWT_SECRET'),
+    );
+  }
+
+  async authenticateGoogleCode(
+    code: string,
+    codeVerifier: string | undefined,
+    ipAddress: string,
+  ) {
+    const google = this.getGoogleClient();
+    let idToken: string | undefined;
+    try {
+      const { tokens } = await google.getToken({
+        code,
+        ...(codeVerifier ? { codeVerifier } : {}),
+        redirect_uri: this.googleRedirectUri,
+      });
+      idToken = tokens.id_token ?? undefined;
+    } catch (error) {
+      this.logger.warn(
+        `Google authorization code exchange failed: ${
+          error instanceof Error ? error.message : 'unknown provider error'
+        }`,
+      );
+      throw new UnauthorizedException(
+        'Invalid or expired Google authorization code',
+      );
+    }
+
+    if (!idToken) {
+      throw new UnauthorizedException(
+        'Google did not return an identity token',
+      );
+    }
+
+    let payload: TokenPayload | undefined;
+    try {
+      const ticket = await google.verifyIdToken({
+        idToken,
+        audience: this.getGoogleClientIds(),
+      });
+      payload = ticket.getPayload();
+    } catch (error) {
+      this.logger.warn(
+        `Google identity token verification failed: ${
+          error instanceof Error ? error.message : 'unknown provider error'
+        }`,
+      );
+      throw new UnauthorizedException('Invalid Google identity token');
+    }
+
+    if (!payload?.sub || !payload.email || payload.email_verified !== true) {
+      throw new UnauthorizedException('Google identity could not be verified');
+    }
+
+    const user = await this.findOrCreateGoogleUser(
+      payload.sub,
+      payload.email,
+      payload.picture,
+    );
+    return this.login(user, ipAddress);
+  }
+
+  async authenticateGoogleIdToken(
+    idToken: string,
+    platform: GoogleAuthPlatform,
+  ) {
+    const audience = this.getGoogleClientId(platform);
+    let payload: TokenPayload | undefined;
+    try {
+      const ticket = await this.getGoogleVerificationClient().verifyIdToken({
+        idToken,
+        audience,
+      });
+      payload = ticket.getPayload();
+    } catch {
+      throw new UnauthorizedException({
+        code: 'INVALID_GOOGLE_TOKEN',
+        message: 'Google sign-in could not be verified.',
+      });
+    }
+
+    if (!payload?.sub || !payload.email || payload.email_verified !== true) {
+      throw new UnauthorizedException({
+        code: 'INVALID_GOOGLE_TOKEN',
+        message: 'Google sign-in could not be verified.',
+      });
+    }
+
+    const user = await this.findOrCreateGoogleUser(
+      payload.sub,
+      payload.email,
+      payload.picture,
+    );
+    return this.authTokensService.issueForUser(user, payload.name);
+  }
+
+  async getSessionUserState(userId: string) {
+    return this.usersService.getUserAuthState(userId);
+  }
+
+  async refreshSession(refreshToken: string) {
+    return this.authTokensService.refresh(refreshToken);
+  }
+
+  async logoutRefreshToken(refreshToken: string) {
+    return this.authTokensService.revoke(refreshToken);
   }
 
   private displayNameFromEmail(email: string): string {
@@ -126,21 +498,6 @@ export class AuthService {
       access_token: accessToken,
       user: userState,
     };
-  }
-
-  async updateAvatar(userId: string, file: Express.Multer.File) {
-    const user = await this.userModel.findByPk(userId);
-    if (!user) {
-      throw new NotFoundException('Utilisateur introuvable');
-    }
-
-    if (!file || !file.buffer) {
-      throw new UnauthorizedException('Aucun fichier fourni');
-    }
-
-    throw new BadRequestException(
-      "La mise a jour d'avatar est temporairement indisponible",
-    );
   }
 
   async sendOTP(

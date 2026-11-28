@@ -1,11 +1,13 @@
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
+import { ConfigService } from '@nestjs/config';
 import { AppModule } from './app.module';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import compression from 'compression';
 import { join } from 'path';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
+import { ALLOWED_ORIGINS } from './common/constants/allowed-origins';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
@@ -32,15 +34,20 @@ async function bootstrap() {
   // Set global prefix for routes
   app.setGlobalPrefix('api');
 
-  // Enable CORS for all origins
+  // Enable CORS for approved application origins
+  const corsOrigins = new Set(ALLOWED_ORIGINS);
+  const configService = app.get(ConfigService);
+  const frontendUrl = configService.get<string>('FRONTEND_URL');
+  const webUrl = configService.get<string>('WEB_URL');
+  if (frontendUrl) {
+    corsOrigins.add(new URL(frontendUrl).origin);
+  }
+  if (webUrl) {
+    corsOrigins.add(new URL(webUrl).origin);
+  }
   app.enableCors({
-    origin: [
-      'https://exetatest.expo.app',
-      'https://exetatest.vercel.app',
-      'http://localhost:8081',
-    ],
+    origin: [...corsOrigins],
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
-    credentials: true,
     allowedHeaders: 'Content-Type, Accept, Authorization',
   });
   app.useGlobalFilters(new AllExceptionsFilter());
@@ -55,7 +62,9 @@ async function bootstrap() {
   if (enableSwagger) {
     const config = new DocumentBuilder()
       .setTitle('EXETATEST')
-      .setDescription('API for EXETATEST')
+      .setDescription(
+        'API for EXETATEST. Google sign-in uses GET /api/auth/authorize, GET /api/auth/callback, and POST /api/auth/token; authenticated requests use Bearer JWTs. Live quiz sessions use REST endpoints under /api/games and the Socket.IO namespace /games. The host connects with auth: { token }, then emits game:join with { pin_code }; players emit game:join with { pin_code, player_id } returned by POST /api/games/join. Listen for game:joined, game:started, game:player-joined, game:question, game:leaderboard, and game:ended. Submit answers with POST /api/games/{gameSessionId}/answers.',
+      )
       .setVersion('1.0')
       .addBearerAuth(
         {

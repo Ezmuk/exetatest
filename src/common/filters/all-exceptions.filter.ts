@@ -25,14 +25,29 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const exceptionResponse =
       exception instanceof HttpException ? exception.getResponse() : null;
 
-    const message =
+    const responseObject =
+      exceptionResponse && typeof exceptionResponse === 'object'
+        ? (exceptionResponse as {
+            code?: unknown;
+            message?: unknown;
+          })
+        : null;
+    const code =
+      typeof responseObject?.code === 'string'
+        ? responseObject.code
+        : this.getErrorCode(status);
+    const rawMessage =
       typeof exceptionResponse === 'string'
         ? exceptionResponse
-        : ((exceptionResponse as { message?: string | string[] } | null)
-            ?.message ??
-          (exception instanceof Error
-            ? exception.message
-            : 'Internal server error'));
+        : responseObject?.message;
+    const message =
+      status >= 500
+        ? 'Internal server error'
+        : typeof rawMessage === 'string'
+          ? rawMessage
+          : Array.isArray(rawMessage)
+            ? rawMessage.join(', ')
+            : 'Request failed';
 
     const stack =
       exception instanceof Error ? exception.stack : JSON.stringify(exception);
@@ -70,11 +85,18 @@ export class AllExceptionsFilter implements ExceptionFilter {
       logMessage,
     );
 
-    response.status(status).json({
-      statusCode: status,
-      message,
-      timestamp: new Date().toISOString(),
-      path: request.url,
-    });
+    response.status(status).json({ error: { code, message } });
+  }
+
+  private getErrorCode(status: number): string {
+    const errorCodes: Record<number, string> = {
+      [HttpStatus.BAD_REQUEST]: 'BAD_REQUEST',
+      [HttpStatus.UNAUTHORIZED]: 'UNAUTHORIZED',
+      [HttpStatus.FORBIDDEN]: 'FORBIDDEN',
+      [HttpStatus.NOT_FOUND]: 'NOT_FOUND',
+      [HttpStatus.CONFLICT]: 'CONFLICT',
+      [HttpStatus.TOO_MANY_REQUESTS]: 'TOO_MANY_REQUESTS',
+    };
+    return errorCodes[status] ?? 'INTERNAL_SERVER_ERROR';
   }
 }

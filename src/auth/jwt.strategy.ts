@@ -5,6 +5,7 @@ import { ConfigService } from '@nestjs/config';
 
 export interface JwtPayload {
   userId: string;
+  exp?: number;
 }
 
 @Injectable()
@@ -13,11 +14,11 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: configService.get<string>('JWT_SECRET') || 'your-secret-key',
+      secretOrKey: configService.getOrThrow<string>('JWT_SECRET'),
     });
   }
 
   async validate(payload: JwtPayload) {
-    return { id: payload.userId };
+    return { id: payload.userId, exp: payload.exp };
   }
 }
