@@ -15,14 +15,12 @@ import { Server, Socket } from 'socket.io';
 import { GamePlayer } from '../models/game-player.model';
 import { GameSession, GameSessionStatus } from '../models/game-session.model';
 import { JwtPayload } from '../auth/jwt.strategy';
-import { ALLOWED_ORIGINS } from '../common/constants/allowed-origins';
 import { GameLeaderboardDto } from './dto/game-response.dto';
 import { GameQuestionDto } from './dto/game-question.dto';
 import { GameSocketJoinDto } from './dto/game-socket-join.dto';
 
 @WebSocketGateway({
   namespace: '/games',
-  cors: { origin: ALLOWED_ORIGINS },
 })
 export class GameGateway {
   @WebSocketServer()
