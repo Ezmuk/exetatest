@@ -32,6 +32,7 @@ In a country where access to quality educational technology is still rare, this 
 - Offline sync support so students can keep studying without a stable connection
 - Passwordless OTP login via email — no passwords to forget or leak
 - Google OAuth sign-in
+- Host-led live quizzes with six-digit join codes, real-time Socket.IO updates, and leaderboards
 - Cached, speed-optimized REST endpoints built for low-bandwidth environments
 
 ---
@@ -70,6 +71,15 @@ Each feature module follows the same shape: `dto/`, `*.controller.ts`, `*.servic
 
 The database tables and schema migration are documented in
 [docs/database-schema.md](./docs/database-schema.md).
+
+### Live quizzes
+
+Live quizzes are hosted over REST and delivered in real time through the
+Socket.IO `/games` namespace. The Expo client implementation prompt, including
+connection configuration, event names, payloads, and recovery behavior, is in
+[docs/live-quiz-client-prompt.md](./docs/live-quiz-client-prompt.md). Configure
+`FRONTEND_URL` and `WEB_URL` with the web client origins; the HTTP API and
+Socket.IO server share the same allowed-origin list.
 
 ---
 

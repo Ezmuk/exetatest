@@ -7,7 +7,8 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import compression from 'compression';
 import { join } from 'path';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
-import { ALLOWED_ORIGINS } from './common/constants/allowed-origins';
+import { getAllowedOrigins } from './common/constants/allowed-origins';
+import { AppSocketIoAdapter } from './common/adapters/app-socket-io.adapter';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
@@ -35,18 +36,13 @@ async function bootstrap() {
   app.setGlobalPrefix('api');
 
   // Enable CORS for approved application origins
-  const corsOrigins = new Set(ALLOWED_ORIGINS);
   const configService = app.get(ConfigService);
   const frontendUrl = configService.get<string>('FRONTEND_URL');
   const webUrl = configService.get<string>('WEB_URL');
-  if (frontendUrl) {
-    corsOrigins.add(new URL(frontendUrl).origin);
-  }
-  if (webUrl) {
-    corsOrigins.add(new URL(webUrl).origin);
-  }
+  const corsOrigins = getAllowedOrigins(frontendUrl, webUrl);
+  app.useWebSocketAdapter(new AppSocketIoAdapter(app, corsOrigins));
   app.enableCors({
-    origin: [...corsOrigins],
+    origin: corsOrigins,
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
     allowedHeaders: 'Content-Type, Accept, Authorization',
   });
