@@ -40,6 +40,7 @@ import { GamePlayer } from './models/game-player.model';
 import { PlayerAnswer } from './models/player-answer.model';
 import { GameModule } from './game/game.module';
 import { SyncModule } from './sync/sync.module';
+import { RevisionModule } from './revision/revision.module';
 
 @Module({
   imports: [
@@ -127,6 +128,7 @@ import { SyncModule } from './sync/sync.module';
     ModeleModule,
     QuestionModule,
     SyncModule,
+    RevisionModule,
   ],
   controllers: [],
   providers: [
