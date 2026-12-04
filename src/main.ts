@@ -43,8 +43,10 @@ async function bootstrap() {
   app.useWebSocketAdapter(new AppSocketIoAdapter(app, corsOrigins));
   app.enableCors({
     origin: corsOrigins,
+    credentials: true,
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
-    allowedHeaders: 'Content-Type, Accept, Authorization',
+    allowedHeaders:
+      'Content-Type, Accept, Authorization, X-Timezone-Offset-Minutes',
   });
   app.useGlobalFilters(new AllExceptionsFilter());
   app.useGlobalPipes(
