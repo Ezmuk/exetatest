@@ -16,6 +16,8 @@ import { RevisionQuestion } from '../src/models/revision-question.model';
 import { GameSession } from '../src/models/game-session.model';
 import { GamePlayer } from '../src/models/game-player.model';
 import { PlayerAnswer } from '../src/models/player-answer.model';
+import { EmailSuppression } from '../src/models/email-suppression.model';
+import { WebhookEvent } from '../src/models/webhook-event.model';
 import { RefreshToken } from '../src/models/refresh-token.model';
 import { SyncEvent } from '../src/models/sync-event.model';
 import { SyncMutation } from '../src/models/sync-mutation.model';
@@ -50,6 +52,8 @@ async function main() {
       GameSession,
       GamePlayer,
       PlayerAnswer,
+      EmailSuppression,
+      WebhookEvent,
     ],
     dialectOptions: {
       ssl: {

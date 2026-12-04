@@ -48,6 +48,10 @@ Existing databases must apply `scripts/migrations/003-auth-sync.sql` before
 deploying Google ID-token sessions or sync. The fresh-database baseline also
 includes these tables and columns.
 
+For every existing database, run `npm run db:migrate`. It applies the live-game,
+auth/sync, and model-parity migrations in order. The model-parity migration
+uses `IF EXISTS`/`IF NOT EXISTS` operations and is safe to rerun.
+
 The game-session model generates a unique six-digit PIN when one is not supplied.
 Live games use `question_started_at` to validate submitted answer times. Existing
 databases should apply `scripts/migrations/002-live-games.sql`; it also adds the
