@@ -29,7 +29,7 @@ describe('AllExceptionsFilter', () => {
     jest.restoreAllMocks();
   });
 
-  it('preserves a safe, explicit authentication error code', () => {
+  it('returns a French message and preserves a safe authentication error code', () => {
     filter.catch(
       new HttpException(
         {
@@ -45,7 +45,7 @@ describe('AllExceptionsFilter', () => {
     expect(response.json).toHaveBeenCalledWith({
       error: {
         code: 'INVALID_GOOGLE_TOKEN',
-        message: 'Google sign-in could not be verified.',
+        message: 'Authentification requise ou invalide.',
       },
     });
   });
@@ -59,7 +59,7 @@ describe('AllExceptionsFilter', () => {
     expect(response.json).toHaveBeenCalledWith({
       error: {
         code: 'INTERNAL_SERVER_ERROR',
-        message: 'Internal server error',
+        message: 'Une erreur interne est survenue.',
       },
     });
   });

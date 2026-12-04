@@ -36,18 +36,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       typeof responseObject?.code === 'string'
         ? responseObject.code
         : this.getErrorCode(status);
-    const rawMessage =
-      typeof exceptionResponse === 'string'
-        ? exceptionResponse
-        : responseObject?.message;
-    const message =
-      status >= 500
-        ? 'Internal server error'
-        : typeof rawMessage === 'string'
-          ? rawMessage
-          : Array.isArray(rawMessage)
-            ? rawMessage.join(', ')
-            : 'Request failed';
+    const message = this.getErrorMessage(status);
 
     const stack =
       exception instanceof Error ? exception.stack : JSON.stringify(exception);
@@ -98,5 +87,25 @@ export class AllExceptionsFilter implements ExceptionFilter {
       [HttpStatus.TOO_MANY_REQUESTS]: 'TOO_MANY_REQUESTS',
     };
     return errorCodes[status] ?? 'INTERNAL_SERVER_ERROR';
+  }
+
+  private getErrorMessage(status: number): string {
+    const errorMessages: Record<number, string> = {
+      [HttpStatus.BAD_REQUEST]: 'Les données envoyées sont invalides.',
+      [HttpStatus.UNAUTHORIZED]: 'Authentification requise ou invalide.',
+      [HttpStatus.FORBIDDEN]:
+        'Vous n’êtes pas autorisé à effectuer cette action.',
+      [HttpStatus.NOT_FOUND]: 'La ressource demandée est introuvable.',
+      [HttpStatus.CONFLICT]:
+        'Cette action est en conflit avec l’état actuel de la ressource.',
+      [HttpStatus.TOO_MANY_REQUESTS]:
+        'Trop de requêtes. Veuillez réessayer plus tard.',
+    };
+
+    if (status >= 500) {
+      return 'Une erreur interne est survenue.';
+    }
+
+    return errorMessages[status] ?? 'La requête n’a pas pu être traitée.';
   }
 }

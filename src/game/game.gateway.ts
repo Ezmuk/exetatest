@@ -47,7 +47,7 @@ export class GameGateway {
     @MessageBody() dto: GameSocketJoinDto,
   ): Promise<WsResponse<Record<string, string | null>>> {
     if (!/^\d{6}$/.test(dto.pin_code)) {
-      throw new WsException('A six-digit game PIN is required');
+      throw new WsException('Un code de partie à six chiffres est requis.');
     }
 
     const session = await this.gameSessionModel.findOne({
@@ -55,14 +55,14 @@ export class GameGateway {
       attributes: ['id', 'host_id', 'status'],
     });
     if (!session || session.status === GameSessionStatus.ENDED) {
-      throw new WsException('Game not found or already ended');
+      throw new WsException('Partie introuvable ou déjà terminée.');
     }
 
     let role: 'host' | 'player';
     let playerId: string | null = null;
     if (dto.player_id) {
       if (!isUUID(dto.player_id)) {
-        throw new WsException('A valid player ID is required');
+        throw new WsException('Un identifiant de joueur valide est requis.');
       }
       const player = await this.gamePlayerModel.findOne({
         where: {
@@ -72,14 +72,16 @@ export class GameGateway {
         attributes: ['id'],
       });
       if (!player) {
-        throw new WsException('Player is not part of this game');
+        throw new WsException('Ce joueur ne participe pas à cette partie.');
       }
       role = 'player';
       playerId = player.id;
     } else {
       const token = this.getAccessToken(client);
       if (!token) {
-        throw new WsException('A player ID or host access token is required');
+        throw new WsException(
+          'Un identifiant de joueur ou un jeton d’accès de l’hôte est requis.',
+        );
       }
 
       let payload: JwtPayload;
@@ -87,12 +89,14 @@ export class GameGateway {
         payload = await this.jwtService.verifyAsync<JwtPayload>(token);
       } catch (error: unknown) {
         if (error instanceof Error) {
-          throw new WsException('Invalid or expired access token');
+          throw new WsException('Le jeton d’accès est invalide ou expiré.');
         }
         throw error;
       }
       if (payload.userId !== session.host_id) {
-        throw new WsException('Only the host can watch this game as host');
+        throw new WsException(
+          'Seul l’hôte peut rejoindre cette partie en tant qu’hôte.',
+        );
       }
       role = 'host';
     }
