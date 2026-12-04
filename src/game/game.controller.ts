@@ -124,7 +124,7 @@ export class GameController {
   @ApiOperation({
     summary: 'Submit a player answer',
     description:
-      'Public player endpoint. The server verifies the active question and response, measures elapsed time, stores correctness privately, scores the answer, and broadcasts an updated leaderboard.',
+      'Public player endpoint. The server verifies the active question and response, measures elapsed time on receipt, stores correctness privately, awards one point for a correct answer, and broadcasts the updated leaderboard over Socket.IO.',
   })
   @ApiBody({ type: SubmitGameAnswerDto })
   @ApiCreatedResponse({ type: GameAnswerResultDto })
@@ -143,7 +143,7 @@ export class GameController {
   @ApiOperation({
     summary: 'Get the live leaderboard',
     description:
-      'Returns players ordered by score, then join time. The same data is broadcast as game:leaderboard.',
+      'Returns players ordered by score, then cumulative response time for correct answers, then join time. The same data is broadcast as game:leaderboard.',
   })
   @ApiOkResponse({ type: GameLeaderboardDto })
   @ApiNotFoundResponse({ description: 'Game not found' })

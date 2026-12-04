@@ -14,7 +14,7 @@ export class SubmitGameAnswerDto {
     example: 2450,
     minimum: 0,
     description:
-      'Client-measured answer time in milliseconds. The server also measures elapsed time and uses the slower measurement.',
+      'Client-measured time kept for compatibility. The server measures authoritative elapsed time when the answer is received.',
   })
   @IsInt()
   @Min(0)
