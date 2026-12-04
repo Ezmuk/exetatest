@@ -28,21 +28,8 @@ import { SubmitGameAnswerDto } from './dto/submit-game-answer.dto';
 import { GameGateway } from './game.gateway';
 
 const DEFAULT_TIME_LIMIT_SECONDS = 30;
-const MAX_QUESTION_SCORE = 1000;
-
-export function calculateGameScore(
-  isCorrect: boolean,
-  timeTakenMs: number,
-  timeLimitSeconds: number,
-): number {
-  if (!isCorrect) {
-    return 0;
-  }
-  const timeLimitMs = timeLimitSeconds * 1000;
-  return Math.max(
-    0,
-    Math.round(MAX_QUESTION_SCORE * (1 - timeTakenMs / timeLimitMs)),
-  );
+export function calculateGameScore(isCorrect: boolean): number {
+  return isCorrect ? 1 : 0;
 }
 
 @Injectable()
@@ -297,6 +284,7 @@ export class GameService {
     gameSessionId: string,
     dto: SubmitGameAnswerDto,
   ): Promise<GameAnswerResultDto> {
+    const answerReceivedAt = Date.now();
     const result = await this.sequelize.transaction(async (transaction) => {
       const session = await this.getLockedSession(gameSessionId, transaction);
       if (session.status !== GameSessionStatus.ACTIVE) {
@@ -313,11 +301,10 @@ export class GameService {
       );
       const question = revisionQuestion.question;
       const timeLimitSeconds = this.getTimeLimitSeconds(revisionQuestion);
-      const serverTimeTakenMs = Math.max(
+      const timeTakenMs = Math.max(
         0,
-        Date.now() - session.question_started_at.getTime(),
+        answerReceivedAt - session.question_started_at.getTime(),
       );
-      const timeTakenMs = Math.max(dto.time_taken_ms, serverTimeTakenMs);
       if (timeTakenMs > timeLimitSeconds * 1000) {
         throw new BadRequestException('Answer time has expired');
       }
@@ -348,11 +335,7 @@ export class GameService {
         );
       }
 
-      const points = calculateGameScore(
-        response.is_correct,
-        timeTakenMs,
-        timeLimitSeconds,
-      );
+      const points = calculateGameScore(response.is_correct);
       const [, created] = await this.playerAnswerModel.findOrCreate({
         where: {
           game_player_id: player.id,
@@ -396,15 +379,45 @@ export class GameService {
     await this.getSessionOrFail(gameSessionId);
     const players = await this.gamePlayerModel.findAll({
       where: { game_session_id: gameSessionId },
-      attributes: ['id', 'nickname', 'score'],
+      attributes: ['id', 'nickname', 'score', 'joined_at'],
+      include: [
+        {
+          model: this.playerAnswerModel,
+          attributes: ['time_taken_ms'],
+          where: { is_correct: true },
+          required: false,
+        },
+      ],
       order: [
         ['score', 'DESC'],
         ['joined_at', 'ASC'],
       ],
     });
+    const rankedPlayers = players
+      .map((player) => ({
+        player,
+        correctAnswerTime: (player.answers ?? []).reduce(
+          (total, answer) => total + answer.time_taken_ms,
+          0,
+        ),
+      }))
+      .sort((left, right) => {
+        const scoreDifference = right.player.score - left.player.score;
+        if (scoreDifference !== 0) {
+          return scoreDifference;
+        }
+        const answerTimeDifference =
+          left.correctAnswerTime - right.correctAnswerTime;
+        if (answerTimeDifference !== 0) {
+          return answerTimeDifference;
+        }
+        return (
+          left.player.joined_at.getTime() - right.player.joined_at.getTime()
+        );
+      });
     return {
       game_session_id: gameSessionId,
-      leaderboard: players.map((player, index) => ({
+      leaderboard: rankedPlayers.map(({ player }, index) => ({
         rank: index + 1,
         player_id: player.id,
         nickname: player.nickname,

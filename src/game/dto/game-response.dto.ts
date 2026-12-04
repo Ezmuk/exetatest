@@ -57,13 +57,16 @@ export class GameAnswerResultDto {
   @ApiProperty({ example: true })
   accepted: boolean;
 
-  @ApiProperty({ example: 918 })
+  @ApiProperty({
+    example: 1,
+    description: 'One point for a correct answer; zero otherwise.',
+  })
   points_awarded: number;
 
   @ApiProperty({ example: 2600 })
   time_taken_ms: number;
 
-  @ApiProperty({ example: 918 })
+  @ApiProperty({ example: 5 })
   total_score: number;
 }
 

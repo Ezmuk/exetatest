@@ -29,6 +29,7 @@
     "prepare": "husky",
     "grant:admin": "ts-node -r tsconfig-paths/register scripts/grant-admin.ts",
     "db:sync": "ts-node -r tsconfig-paths/register scripts/sync-database.ts",
+    "db:migrate": "ts-node -r tsconfig-paths/register scripts/migrate-database.ts",
     "db:reset": "ts-node -r tsconfig-paths/register scripts/reset-database.ts",
     "db:seed:sections": "ts-node -r tsconfig-paths/register scripts/seed-sections.ts",
     "db:seed:latin-philo:courses": "ts-node -r tsconfig-paths/register seeds/latin-philo/cours/index.ts && npm run db:seed:latin",

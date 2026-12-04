@@ -28,14 +28,12 @@ interface PlayerAnswerOptions {
 }
 
 describe('calculateGameScore', () => {
-  it('awards more points for faster correct answers', () => {
-    expect(calculateGameScore(true, 2450, 30)).toBe(918);
-    expect(calculateGameScore(true, 15000, 30)).toBe(500);
+  it('awards one point for each correct answer', () => {
+    expect(calculateGameScore(true)).toBe(1);
   });
 
-  it('awards no points for an incorrect or time-expired answer', () => {
-    expect(calculateGameScore(false, 1000, 30)).toBe(0);
-    expect(calculateGameScore(true, 30000, 30)).toBe(0);
+  it('awards no points for an incorrect answer', () => {
+    expect(calculateGameScore(false)).toBe(0);
   });
 });
 
@@ -155,26 +153,65 @@ describe('GameService.submitAnswer', () => {
   });
 
   it('stores the validated answer and awards points without returning correctness', async () => {
+    session.question_started_at = new Date(Date.now() - 2500);
     const result = await service.submitAnswer(gameSessionId, {
       game_player_id: playerId,
       response_id: responseId,
-      time_taken_ms: 2450,
+      time_taken_ms: 0,
     });
 
-    expect(answerModel.findOrCreate.mock.calls[0]?.[0].defaults).toEqual({
+    const savedAnswer = answerModel.findOrCreate.mock.calls[0]?.[0].defaults;
+    expect(savedAnswer).toMatchObject({
       game_player_id: playerId,
       question_id: questionId,
       response_id: responseId,
       is_correct: true,
-      time_taken_ms: 2450,
     });
+    expect(savedAnswer.time_taken_ms).toBeGreaterThanOrEqual(2500);
     expect(result).toEqual({
       accepted: true,
-      points_awarded: 918,
-      time_taken_ms: 2450,
-      total_score: 918,
+      points_awarded: 1,
+      time_taken_ms: savedAnswer.time_taken_ms,
+      total_score: 1,
     });
     expect(result).not.toHaveProperty('is_correct');
     expect(gateway.emitLeaderboard).toHaveBeenCalledTimes(1);
+  });
+
+  it('ranks equal scores by cumulative correct-answer time', async () => {
+    playerModel.findAll.mockResolvedValue([
+      {
+        ...player,
+        id: 'later-player',
+        nickname: 'Later',
+        score: 2,
+        joined_at: new Date('2026-01-01T00:00:00Z'),
+        answers: [{ time_taken_ms: 700 }, { time_taken_ms: 600 }],
+      },
+      {
+        ...player,
+        id: 'faster-player',
+        nickname: 'Faster',
+        score: 2,
+        joined_at: new Date('2026-01-02T00:00:00Z'),
+        answers: [{ time_taken_ms: 500 }, { time_taken_ms: 400 }],
+      },
+      {
+        ...player,
+        id: 'lower-score-player',
+        nickname: 'Lower score',
+        score: 1,
+        joined_at: new Date('2025-12-01T00:00:00Z'),
+        answers: [{ time_taken_ms: 100 }],
+      },
+    ]);
+
+    const result = await service.getLeaderboard(gameSessionId);
+
+    expect(result.leaderboard.map(({ nickname }) => nickname)).toEqual([
+      'Faster',
+      'Later',
+      'Lower score',
+    ]);
   });
 });
