@@ -159,7 +159,7 @@ export class GameController {
     description:
       'Host-only. Stops accepting answers and broadcasts game:ended with the final leaderboard.',
   })
-  @ApiOkResponse({ description: 'Game ended successfully' })
+  @ApiOkResponse({ description: 'Partie terminée avec succès' })
   @ApiUnauthorizedResponse({ description: 'Unauthorized' })
   @ApiForbiddenResponse({ description: 'Only the host can end the game' })
   @ApiConflictResponse({ description: 'Game has already ended' })
@@ -168,6 +168,6 @@ export class GameController {
     @CurrentUser() user: { id: string },
   ): Promise<{ message: string }> {
     await this.gameService.endGame(gameSessionId, user.id);
-    return { message: 'Game ended successfully' };
+    return { message: 'Partie terminée avec succès.' };
   }
 }
